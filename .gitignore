@@ -5,3 +5,6 @@
 
 # Pooler credential files, if a script ever writes them on the host.
 pgbouncer/userlist.txt
+
+# Installed by npm. package-lock.json stays in the tree.
+node_modules/

@@ -38,7 +38,7 @@ $adminUser = Read-DotEnvValue "POSTGRES_USER"
 $dbName = Read-DotEnvValue "POSTGRES_DB"
 $appPassword = Read-DotEnvValue "APP_DB_PASSWORD"
 $adminPassword = Read-DotEnvValue "POSTGRES_PASSWORD"
-$bind = Read-DotEnvValue "PGBOUNCER_BIND_ADDRESS"
+$bind = Read-DotEnvValue "PGBOUNCER_BIND"
 
 Write-Output "Starting Postgres and PgBouncer."
 docker compose up -d --wait
@@ -179,13 +179,20 @@ function Invoke-ContainerShell {
 
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
+    # .NET builds the stdin writer from Console.InputEncoding at Start. A UTF-8
+    # encoding that emits a BOM writes those bytes into the pipe before the
+    # script, so sh looks for a command named psql with a hidden prefix.
+    $previousInput = [Console]::InputEncoding
+    [Console]::InputEncoding = $utf8
     try {
         [void]$proc.Start()
         $outTask = $proc.StandardOutput.ReadToEndAsync()
         $errTask = $proc.StandardError.ReadToEndAsync()
         $bytes = $utf8.GetBytes($Script)
-        $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-        $proc.StandardInput.Close()
+        $stream = $proc.StandardInput.BaseStream
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush()
+        $stream.Close()
         if (-not $proc.WaitForExit(30000)) {
             try { $proc.Kill() } catch { }
             $proc.WaitForExit()
@@ -204,7 +211,8 @@ function Invoke-ContainerShell {
         return @{ ExitCode = $proc.ExitCode; Stdout = [string]$stdout; Stderr = [string]$stderr }
     }
     finally {
-        $proc.Dispose()
+        [Console]::InputEncoding = $previousInput
+        try { $proc.Dispose() } catch { }
     }
 }
 

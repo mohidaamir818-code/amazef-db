@@ -50,10 +50,14 @@ $required = @(
     "POSTGRES_USER",
     "POSTGRES_PASSWORD",
     "POSTGRES_DB",
+    "MIGRATOR_DB_USER",
+    "MIGRATOR_DB_PASSWORD",
     "APP_DB_USER",
     "APP_DB_PASSWORD",
+    "READONLY_DB_USER",
+    "READONLY_DB_PASSWORD",
     "POSTGRES_PORT",
-    "PGBOUNCER_BIND_ADDRESS",
+    "PGBOUNCER_BIND",
     "PGBOUNCER_PORT"
 )
 
@@ -65,18 +69,37 @@ foreach ($key in $required) {
 
 Assert-Identifier "POSTGRES_USER" $envMap["POSTGRES_USER"]
 Assert-Identifier "POSTGRES_DB" $envMap["POSTGRES_DB"]
+Assert-Identifier "MIGRATOR_DB_USER" $envMap["MIGRATOR_DB_USER"]
 Assert-Identifier "APP_DB_USER" $envMap["APP_DB_USER"]
+Assert-Identifier "READONLY_DB_USER" $envMap["READONLY_DB_USER"]
 Assert-Password "POSTGRES_PASSWORD" $envMap["POSTGRES_PASSWORD"]
+Assert-Password "MIGRATOR_DB_PASSWORD" $envMap["MIGRATOR_DB_PASSWORD"]
 Assert-Password "APP_DB_PASSWORD" $envMap["APP_DB_PASSWORD"]
+Assert-Password "READONLY_DB_PASSWORD" $envMap["READONLY_DB_PASSWORD"]
 
-if ($envMap["POSTGRES_USER"] -eq $envMap["APP_DB_USER"]) {
-    Write-Error "APP_DB_USER and POSTGRES_USER must be different roles."
+if ($envMap["POSTGRES_USER"] -ne "amazef_admin" -or $envMap["POSTGRES_DB"] -ne "amazef" -or $envMap["MIGRATOR_DB_USER"] -ne "amazef_migrator" -or $envMap["APP_DB_USER"] -ne "amazef_app" -or $envMap["READONLY_DB_USER"] -ne "amazef_readonly") {
+    Write-Error "Role names must stay amazef_admin, amazef_migrator, amazef_app, and amazef_readonly. Database name must stay amazef."
 }
-if ($envMap["POSTGRES_PASSWORD"] -eq $envMap["APP_DB_PASSWORD"]) {
-    Write-Error "APP_DB_PASSWORD and POSTGRES_PASSWORD must differ."
+
+$passwords = @(
+    $envMap["POSTGRES_PASSWORD"],
+    $envMap["MIGRATOR_DB_PASSWORD"],
+    $envMap["APP_DB_PASSWORD"],
+    $envMap["READONLY_DB_PASSWORD"]
+)
+if (@($passwords | Select-Object -Unique).Count -ne 4) {
+    Write-Error "The four database passwords must all be different."
 }
-if ($envMap["POSTGRES_PASSWORD"] -eq $envMap["POSTGRES_USER"] -or $envMap["APP_DB_PASSWORD"] -eq $envMap["APP_DB_USER"]) {
-    Write-Error "A password must not equal its user name."
+$names = @(
+    $envMap["POSTGRES_USER"],
+    $envMap["MIGRATOR_DB_USER"],
+    $envMap["APP_DB_USER"],
+    $envMap["READONLY_DB_USER"]
+)
+foreach ($password in $passwords) {
+    if ($names -contains $password) {
+        Write-Error "A password must not equal a user name."
+    }
 }
 
 foreach ($portName in @("POSTGRES_PORT", "PGBOUNCER_PORT")) {
@@ -88,8 +111,18 @@ foreach ($portName in @("POSTGRES_PORT", "PGBOUNCER_PORT")) {
 if ($envMap["POSTGRES_PORT"] -eq $envMap["PGBOUNCER_PORT"]) {
     Write-Error "POSTGRES_PORT and PGBOUNCER_PORT must be different."
 }
-if ($envMap["PGBOUNCER_BIND_ADDRESS"] -notin @("0.0.0.0", "127.0.0.1")) {
-    Write-Error "PGBOUNCER_BIND_ADDRESS must be 0.0.0.0 or 127.0.0.1."
+if ($envMap["PGBOUNCER_BIND"] -notin @("0.0.0.0", "127.0.0.1")) {
+    Write-Error "PGBOUNCER_BIND must be 0.0.0.0 or 127.0.0.1."
+}
+if ($envMap.ContainsKey("DATABASE_URL_DIRECT") -and -not [string]::IsNullOrWhiteSpace($envMap["DATABASE_URL_DIRECT"])) {
+    $direct = $envMap["DATABASE_URL_DIRECT"]
+    if ($direct -notmatch '^postgres(ql)?://') {
+        Write-Error "DATABASE_URL_DIRECT must be a postgres URL or empty."
+    }
+    $bouncerPort = [regex]::Escape($envMap["PGBOUNCER_PORT"])
+    if ($direct -match ":$bouncerPort(/|$)") {
+        Write-Error "DATABASE_URL_DIRECT must not use the PgBouncer port."
+    }
 }
 
 $compose = [System.IO.File]::ReadAllText($ComposePath)
@@ -111,7 +144,7 @@ if ($compose -match 'POSTGRES_HOST_AUTH_METHOD:\s*trust') {
 
 # A secret pasted into the compose file would be committed. Compare without
 # writing the secret into this error.
-foreach ($secretName in @("POSTGRES_PASSWORD", "APP_DB_PASSWORD")) {
+foreach ($secretName in @("POSTGRES_PASSWORD", "MIGRATOR_DB_PASSWORD", "APP_DB_PASSWORD", "READONLY_DB_PASSWORD")) {
     $secret = $envMap[$secretName]
     if ($compose.Contains($secret)) {
         Write-Error "$secretName is hard-coded in docker-compose.yml."

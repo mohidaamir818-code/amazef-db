@@ -37,11 +37,15 @@ services:
       POSTGRES_HOST_AUTH_METHOD: scram-sha-256
       APP_DB_USER: ${APP_DB_USER:?Set APP_DB_USER in .env}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      MIGRATOR_DB_USER: ${MIGRATOR_DB_USER:?Set MIGRATOR_DB_USER in .env}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?Set MIGRATOR_DB_PASSWORD in .env}
+      READONLY_DB_USER: ${READONLY_DB_USER:?Set READONLY_DB_USER in .env}
+      READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:?Set READONLY_DB_PASSWORD in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:?Set POSTGRES_PORT in .env}:5432"
     volumes:
       - amazef_pg_data:/var/lib/postgresql/data
-      - ./postgres/init/01-app-role.sh:/docker-entrypoint-initdb.d/01-app-role.sh:ro
+      - ./postgres/init/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
       - ./postgres/start.sh:/amazef-start.sh:ro
     # TCP, not the local socket. Startup briefly opens a socket-only server
     # while the app role is applied. That server must not count as healthy,
@@ -68,7 +72,9 @@ services:
     # Only the application role is injected. The admin password is not here,
     # so the published port cannot log in as the superuser.
     # LISTEN_ADDR 0.0.0.0 is inside the container so Docker can forward the
-    # published port. Host exposure is PGBOUNCER_BIND_ADDRESS, not this value.
+    # published port. Host exposure is PGBOUNCER_BIND, not this value.
+    # Keep PGBOUNCER_BIND at 127.0.0.1 until TLS is added. Do not open this
+    # port to the internet before then.
     # Transaction pooling plus DISCARD ALL drops session state between
     # clients. MAX_DB_CONNECTIONS stays under Postgres max_connections.
     # The admin_users name is the superuser, who is not in the auth file, so
@@ -96,7 +102,7 @@ services:
       ADMIN_USERS: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       LOG_POOLER_ERRORS: "1"
     ports:
-      - "${PGBOUNCER_BIND_ADDRESS:?Set PGBOUNCER_BIND_ADDRESS in .env}:${PGBOUNCER_PORT:?Set PGBOUNCER_PORT in .env}:6432"
+      - "${PGBOUNCER_BIND:?Set PGBOUNCER_BIND in .env}:${PGBOUNCER_PORT:?Set PGBOUNCER_PORT in .env}:6432"
     # userlist.txt is generated at start and holds the app password. Keep it
     # in tmpfs so it is not stored in the container layer. uid 70 is Alpine's
     # postgres user, which is the user this image runs as.
