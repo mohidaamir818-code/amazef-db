@@ -1,0 +1,7 @@
+# Secrets. The template .env.example is the file that belongs in git.
+.env
+.env.local
+.env.*.local
+
+# Pooler credential files, if a script ever writes them on the host.
+pgbouncer/userlist.txt

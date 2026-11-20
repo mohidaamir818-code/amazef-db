@@ -1,0 +1,127 @@
+# Amazef database: PostgreSQL 16 and PgBouncer on one machine.
+# Postgres is published on 127.0.0.1 only. PgBouncer is the only service
+# other machines can reach. No other services belong in this file.
+#
+# Images are pinned patch tags. Do not switch these to :latest or to the
+# floating major tags (:16, :v1). Those move when a new release is pushed.
+
+name: amazef-db
+
+services:
+  postgres:
+    container_name: amazef-postgres
+    image: postgres:16.16
+    restart: unless-stopped
+    # Give a checkpoint time to finish on docker stop.
+    stop_grace_period: 30s
+    entrypoint: ["/bin/sh", "/amazef-start.sh"]
+    # listen_addresses=* is the container NIC, not the host. PgBouncer joins
+    # the docker network and connects to the name "postgres". The host publish
+    # below is hardcoded to 127.0.0.1 so a .env change cannot open Postgres
+    # on the public interface. TCP auth is scram-sha-256 (set below). The
+    # image's unix-socket auth stays trust because the OS user inside the
+    # container is "postgres" and the admin role is not. That socket is not
+    # reachable from outside the container.
+    command:
+      - postgres
+      - -c
+      - "listen_addresses=*"
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - max_connections=100
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      APP_DB_USER: ${APP_DB_USER:?Set APP_DB_USER in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:?Set POSTGRES_PORT in .env}:5432"
+    volumes:
+      - amazef_pg_data:/var/lib/postgresql/data
+      - ./postgres/init/01-app-role.sh:/docker-entrypoint-initdb.d/01-app-role.sh:ro
+      - ./postgres/start.sh:/amazef-start.sh:ro
+    # TCP, not the local socket. Startup briefly opens a socket-only server
+    # while the app role is applied. That server must not count as healthy,
+    # or PgBouncer would be allowed to start before Postgres is listening.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - amazef_db
+
+  pgbouncer:
+    container_name: amazef-pgbouncer
+    image: edoburu/pgbouncer:v1.26.1-p0
+    restart: unless-stopped
+    stop_grace_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Only the application role is injected. The admin password is not here,
+    # so the published port cannot log in as the superuser.
+    # LISTEN_ADDR 0.0.0.0 is inside the container so Docker can forward the
+    # published port. Host exposure is PGBOUNCER_BIND_ADDRESS, not this value.
+    # Transaction pooling plus DISCARD ALL drops session state between
+    # clients. MAX_DB_CONNECTIONS stays under Postgres max_connections.
+    # The admin_users name is the superuser, who is not in the auth file, so
+    # the admin console does not accept logins on this port.
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${APP_DB_USER:?Set APP_DB_USER in .env}
+      DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      DB_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      SERVER_RESET_QUERY: DISCARD ALL
+      LISTEN_ADDR: 0.0.0.0
+      LISTEN_PORT: "6432"
+      UNIX_SOCKET_DIR: /tmp
+      MAX_CLIENT_CONN: "100"
+      DEFAULT_POOL_SIZE: "20"
+      MIN_POOL_SIZE: "2"
+      RESERVE_POOL_SIZE: "5"
+      RESERVE_POOL_TIMEOUT: "3"
+      MAX_DB_CONNECTIONS: "40"
+      MAX_PREPARED_STATEMENTS: "200"
+      IDLE_TRANSACTION_TIMEOUT: "60"
+      ADMIN_USERS: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      LOG_POOLER_ERRORS: "1"
+    ports:
+      - "${PGBOUNCER_BIND_ADDRESS:?Set PGBOUNCER_BIND_ADDRESS in .env}:${PGBOUNCER_PORT:?Set PGBOUNCER_PORT in .env}:6432"
+    # userlist.txt is generated at start and holds the app password. Keep it
+    # in tmpfs so it is not stored in the container layer. uid 70 is Alpine's
+    # postgres user, which is the user this image runs as.
+    read_only: true
+    tmpfs:
+      - /etc/pgbouncer:uid=70,gid=70,mode=0700
+      - /var/run/pgbouncer:uid=70,gid=70,mode=0755
+      - /tmp:uid=70,gid=70,mode=1777
+    # Listen socket only. pg_isready sends a Postgres startup packet as the
+    # container user "postgres", and this pooler rejects that user on every
+    # check. netstat does not open a client connection and does not log in.
+    healthcheck:
+      test: ["CMD-SHELL", "netstat -ltn | grep -Eq '0[.]0[.]0[.]0:6432[[:space:]]'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - amazef_db
+
+networks:
+  amazef_db:
+    driver: bridge
+
+volumes:
+  amazef_pg_data:
