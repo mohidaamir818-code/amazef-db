@@ -56,9 +56,16 @@ $required = @(
     "APP_DB_PASSWORD",
     "READONLY_DB_USER",
     "READONLY_DB_PASSWORD",
+    "CONSOLE_DB",
+    "CONSOLE_OWNER_USER",
+    "CONSOLE_OWNER_PASSWORD",
+    "CONSOLE_APP_USER",
+    "CONSOLE_APP_PASSWORD",
     "POSTGRES_PORT",
     "PGBOUNCER_BIND",
-    "PGBOUNCER_PORT"
+    "PGBOUNCER_PORT",
+    "ALLOW_SIGNUP",
+    "ENABLE_SQL_EDITOR"
 )
 
 foreach ($key in $required) {
@@ -72,29 +79,38 @@ Assert-Identifier "POSTGRES_DB" $envMap["POSTGRES_DB"]
 Assert-Identifier "MIGRATOR_DB_USER" $envMap["MIGRATOR_DB_USER"]
 Assert-Identifier "APP_DB_USER" $envMap["APP_DB_USER"]
 Assert-Identifier "READONLY_DB_USER" $envMap["READONLY_DB_USER"]
+Assert-Identifier "CONSOLE_DB" $envMap["CONSOLE_DB"]
+Assert-Identifier "CONSOLE_OWNER_USER" $envMap["CONSOLE_OWNER_USER"]
+Assert-Identifier "CONSOLE_APP_USER" $envMap["CONSOLE_APP_USER"]
 Assert-Password "POSTGRES_PASSWORD" $envMap["POSTGRES_PASSWORD"]
 Assert-Password "MIGRATOR_DB_PASSWORD" $envMap["MIGRATOR_DB_PASSWORD"]
 Assert-Password "APP_DB_PASSWORD" $envMap["APP_DB_PASSWORD"]
 Assert-Password "READONLY_DB_PASSWORD" $envMap["READONLY_DB_PASSWORD"]
+Assert-Password "CONSOLE_OWNER_PASSWORD" $envMap["CONSOLE_OWNER_PASSWORD"]
+Assert-Password "CONSOLE_APP_PASSWORD" $envMap["CONSOLE_APP_PASSWORD"]
 
-if ($envMap["POSTGRES_USER"] -ne "amazef_admin" -or $envMap["POSTGRES_DB"] -ne "amazef" -or $envMap["MIGRATOR_DB_USER"] -ne "amazef_migrator" -or $envMap["APP_DB_USER"] -ne "amazef_app" -or $envMap["READONLY_DB_USER"] -ne "amazef_readonly") {
-    Write-Error "Role names must stay amazef_admin, amazef_migrator, amazef_app, and amazef_readonly. Database name must stay amazef."
+if ($envMap["POSTGRES_USER"] -ne "amazef_admin" -or $envMap["POSTGRES_DB"] -ne "amazef" -or $envMap["MIGRATOR_DB_USER"] -ne "amazef_migrator" -or $envMap["APP_DB_USER"] -ne "amazef_app" -or $envMap["READONLY_DB_USER"] -ne "amazef_readonly" -or $envMap["CONSOLE_DB"] -ne "console" -or $envMap["CONSOLE_OWNER_USER"] -ne "console_owner" -or $envMap["CONSOLE_APP_USER"] -ne "console_app") {
+    Write-Error "Database and role names must stay at the configured project defaults."
 }
 
 $passwords = @(
     $envMap["POSTGRES_PASSWORD"],
     $envMap["MIGRATOR_DB_PASSWORD"],
     $envMap["APP_DB_PASSWORD"],
-    $envMap["READONLY_DB_PASSWORD"]
+    $envMap["READONLY_DB_PASSWORD"],
+    $envMap["CONSOLE_OWNER_PASSWORD"],
+    $envMap["CONSOLE_APP_PASSWORD"]
 )
-if (@($passwords | Select-Object -Unique).Count -ne 4) {
-    Write-Error "The four database passwords must all be different."
+if (@($passwords | Select-Object -Unique).Count -ne $passwords.Count) {
+    Write-Error "All database passwords must be different."
 }
 $names = @(
     $envMap["POSTGRES_USER"],
     $envMap["MIGRATOR_DB_USER"],
     $envMap["APP_DB_USER"],
-    $envMap["READONLY_DB_USER"]
+    $envMap["READONLY_DB_USER"],
+    $envMap["CONSOLE_OWNER_USER"],
+    $envMap["CONSOLE_APP_USER"]
 )
 foreach ($password in $passwords) {
     if ($names -contains $password) {
@@ -113,6 +129,14 @@ if ($envMap["POSTGRES_PORT"] -eq $envMap["PGBOUNCER_PORT"]) {
 }
 if ($envMap["PGBOUNCER_BIND"] -notin @("0.0.0.0", "127.0.0.1")) {
     Write-Error "PGBOUNCER_BIND must be 0.0.0.0 or 127.0.0.1."
+}
+foreach ($featureFlag in @("ALLOW_SIGNUP", "ENABLE_SQL_EDITOR")) {
+    if ($envMap[$featureFlag] -notin @("true", "false")) {
+        Write-Error "$featureFlag must be true or false."
+    }
+}
+if (-not [string]::IsNullOrWhiteSpace($envMap["APP_ORIGIN"]) -and $envMap["APP_ORIGIN"] -notmatch '^https://[^/]+$') {
+    Write-Error "APP_ORIGIN must be an https origin without a path, or empty for local development."
 }
 if ($envMap.ContainsKey("DATABASE_URL_DIRECT") -and -not [string]::IsNullOrWhiteSpace($envMap["DATABASE_URL_DIRECT"])) {
     $direct = $envMap["DATABASE_URL_DIRECT"]
@@ -144,7 +168,7 @@ if ($compose -match 'POSTGRES_HOST_AUTH_METHOD:\s*trust') {
 
 # A secret pasted into the compose file would be committed. Compare without
 # writing the secret into this error.
-foreach ($secretName in @("POSTGRES_PASSWORD", "MIGRATOR_DB_PASSWORD", "APP_DB_PASSWORD", "READONLY_DB_PASSWORD")) {
+foreach ($secretName in @("POSTGRES_PASSWORD", "MIGRATOR_DB_PASSWORD", "APP_DB_PASSWORD", "READONLY_DB_PASSWORD", "CONSOLE_OWNER_PASSWORD", "CONSOLE_APP_PASSWORD")) {
     $secret = $envMap[$secretName]
     if ($compose.Contains($secret)) {
         Write-Error "$secretName is hard-coded in docker-compose.yml."

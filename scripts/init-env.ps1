@@ -68,16 +68,24 @@ $defaults = [ordered]@{
     MIGRATOR_DB_USER = "amazef_migrator"
     APP_DB_USER = "amazef_app"
     READONLY_DB_USER = "amazef_readonly"
+    CONSOLE_DB = "console"
+    CONSOLE_OWNER_USER = "console_owner"
+    CONSOLE_APP_USER = "console_app"
     POSTGRES_PORT = "5432"
     PGBOUNCER_BIND = "127.0.0.1"
     PGBOUNCER_PORT = "6432"
     DATABASE_URL_DIRECT = ""
+    APP_ORIGIN = ""
+    ALLOW_SIGNUP = "false"
+    ENABLE_SQL_EDITOR = "false"
 }
 $passwordKeys = @(
     "POSTGRES_PASSWORD",
     "MIGRATOR_DB_PASSWORD",
     "APP_DB_PASSWORD",
-    "READONLY_DB_PASSWORD"
+    "READONLY_DB_PASSWORD",
+    "CONSOLE_OWNER_PASSWORD",
+    "CONSOLE_APP_PASSWORD"
 )
 
 if (-not (Test-Path -LiteralPath $EnvPath)) {
@@ -101,10 +109,18 @@ if (-not (Test-Path -LiteralPath $EnvPath)) {
         "APP_DB_PASSWORD=$($passwords.APP_DB_PASSWORD)"
         "READONLY_DB_USER=$($defaults.READONLY_DB_USER)"
         "READONLY_DB_PASSWORD=$($passwords.READONLY_DB_PASSWORD)"
+        "CONSOLE_DB=$($defaults.CONSOLE_DB)"
+        "CONSOLE_OWNER_USER=$($defaults.CONSOLE_OWNER_USER)"
+        "CONSOLE_OWNER_PASSWORD=$($passwords.CONSOLE_OWNER_PASSWORD)"
+        "CONSOLE_APP_USER=$($defaults.CONSOLE_APP_USER)"
+        "CONSOLE_APP_PASSWORD=$($passwords.CONSOLE_APP_PASSWORD)"
         "POSTGRES_PORT=$($defaults.POSTGRES_PORT)"
         "PGBOUNCER_BIND=$($defaults.PGBOUNCER_BIND)"
         "PGBOUNCER_PORT=$($defaults.PGBOUNCER_PORT)"
         "DATABASE_URL_DIRECT="
+        "APP_ORIGIN="
+        "ALLOW_SIGNUP=$($defaults.ALLOW_SIGNUP)"
+        "ENABLE_SQL_EDITOR=$($defaults.ENABLE_SQL_EDITOR)"
     )
     Write-EnvFile $EnvPath (($lines -join "`n") + "`n")
     Write-Output "Created .env with generated passwords."

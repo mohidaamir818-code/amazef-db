@@ -6,7 +6,14 @@
     "migrate:create": "node scripts/migrate.js create",
     "migrate:up": "node scripts/migrate.js up",
     "migrate:down": "node scripts/migrate.js down",
-    "migrate:status": "node scripts/migrate.js status"
+    "migrate:status": "node scripts/migrate.js status",
+    "console:db:setup": "node web/scripts/setup-console-db.mjs",
+    "console:migrate:up": "node web/scripts/migrate-console.mjs up",
+    "console:migrate:down": "node web/scripts/migrate-console.mjs down",
+    "create-admin": "npm --prefix web run create-admin",
+    "check-admin": "npm --prefix web run check-admin",
+    "reset-admin-password": "npm --prefix web run reset-admin-password",
+    "test:auth": "npm --prefix web run test:auth"
   },
   "dependencies": {
     "node-pg-migrate": "9.0.0",
