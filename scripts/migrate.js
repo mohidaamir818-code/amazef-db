@@ -3,6 +3,7 @@
 // .env when DATABASE_URL_DIRECT is empty, and it is never printed.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -120,12 +121,13 @@ const logger = {
 
 const action = process.argv[2];
 
-async function runDirection(direction, count) {
+async function runDirection(direction, count, file, directory = migrationsDir) {
   const ran = await runner({
     databaseUrl: directUrl,
-    dir: migrationsDir,
+    dir: directory,
     direction,
     count,
+    file,
     migrationsTable: 'pgmigrations',
     migrationsSchema: 'amazef_ops',
     schema: 'public',
@@ -139,6 +141,27 @@ async function runDirection(direction, count) {
   const names = (ran || []).map((item) => item.name);
   log(names.length === 0 ? 'No migrations ran.' : names.join('\n'));
   log('Migrations complete.');
+}
+
+async function rollbackArchivedMigration(name) {
+  if (!/^\d{14}_[a-z0-9-]+$/.test(name)) {
+    fail('migrate:down-archived needs an archived migration name without the .sql suffix.');
+  }
+  const archivedFile = path.join(root, 'archive', 'migrations', `${name}.sql`);
+  if (!fs.existsSync(archivedFile)) fail('The requested archived migration file does not exist.');
+
+  const temporaryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'amazef-migration-rollback-'));
+  try {
+    for (const entry of fs.readdirSync(migrationsDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith('.sql')) {
+        fs.copyFileSync(path.join(migrationsDir, entry.name), path.join(temporaryDir, entry.name));
+      }
+    }
+    fs.copyFileSync(archivedFile, path.join(temporaryDir, `${name}.sql`));
+    await runDirection('down', 1, name, temporaryDir);
+  } finally {
+    fs.rmSync(temporaryDir, { recursive: true, force: true });
+  }
 }
 
 async function showStatus() {
@@ -189,10 +212,12 @@ try {
       }
     }
     await runDirection('down', count);
+  } else if (action === 'down-archived') {
+    await rollbackArchivedMigration(process.argv[3] || '');
   } else if (action === 'status') {
     await showStatus();
   } else {
-    fail('Usage: node scripts/migrate.js up|down [count]|status|create <name>');
+    fail('Usage: node scripts/migrate.js up|down [count]|down-archived <name>|status|create <name>');
   }
 } catch (error) {
   console.error(redact(error));

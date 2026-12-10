@@ -8,3 +8,6 @@ pgbouncer/userlist.txt
 
 # Installed by npm. package-lock.json stays in the tree.
 node_modules/
+
+# Local rehearsal dumps contain database data and must never be committed.
+backups/

@@ -181,6 +181,20 @@ function Get-MigrationStatus {
     return @{ Text = $text; Applied = $applied; Pending = $pending }
 }
 
+$archivedDemoName = "20261204140000_sql-editor-demo"
+$statusAtStart = Get-MigrationStatus
+if ($statusAtStart.Applied -contains $archivedDemoName) {
+    Write-Output "Rolling back previously applied archived migration: $archivedDemoName"
+    $legacyRollback = Invoke-Captured -FileName $node -Arguments "scripts/migrate.js down-archived $archivedDemoName"
+    if ($legacyRollback.ExitCode -ne 0 -or (Get-Text $legacyRollback.Stdout) -notmatch [regex]::Escape($archivedDemoName)) {
+        Write-Error "Could not roll back the archived demo migration with its preserved down migration.`n$(Format-Streams $legacyRollback)"
+    }
+    $statusAfterLegacyRollback = Get-MigrationStatus
+    if ($statusAfterLegacyRollback.Applied -contains $archivedDemoName) {
+        Write-Error "The archived demo migration remains applied after its down migration."
+    }
+}
+
 Invoke-Migrate "up" | Out-Null
 
 $migrationsDir = Join-Path $Root "migrations"
