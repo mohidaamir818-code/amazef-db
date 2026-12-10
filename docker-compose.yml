@@ -1,35 +1,30 @@
-# Amazef database: PostgreSQL 16 and PgBouncer on one machine.
+# Amazef database: PostgreSQL 17 and PgBouncer on one machine.
 # Postgres is published on 127.0.0.1 only. PgBouncer is the only service
 # other machines can reach. No other services belong in this file.
 #
 # Images are pinned patch tags. Do not switch these to :latest or to the
-# floating major tags (:16, :v1). Those move when a new release is pushed.
+# floating major tags (:17, :v1). Those move when a new release is pushed.
 
 name: amazef-db
 
 services:
   postgres:
     container_name: amazef-postgres
-    image: postgres:16.16
+    image: postgres:17.12
     restart: unless-stopped
     # Give a checkpoint time to finish on docker stop.
     stop_grace_period: 30s
     entrypoint: ["/bin/sh", "/amazef-start.sh"]
-    # listen_addresses=* is the container NIC, not the host. PgBouncer joins
-    # the docker network and connects to the name "postgres". The host publish
-    # below is hardcoded to 127.0.0.1 so a .env change cannot open Postgres
-    # on the public interface. TCP auth is scram-sha-256 (set below). The
+    # PostgreSQL settings live in the mounted configuration file. The host
+    # publish below is hardcoded to 127.0.0.1 so a .env change cannot open
+    # Postgres on the public interface. TCP auth is scram-sha-256. The
     # image's unix-socket auth stays trust because the OS user inside the
     # container is "postgres" and the admin role is not. That socket is not
     # reachable from outside the container.
     command:
       - postgres
       - -c
-      - "listen_addresses=*"
-      - -c
-      - password_encryption=scram-sha-256
-      - -c
-      - max_connections=100
+      - config_file=/etc/postgresql/postgresql.conf
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -45,6 +40,7 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:?Set POSTGRES_PORT in .env}:5432"
     volumes:
       - amazef_pg_data:/var/lib/postgresql/data
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./postgres/init/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
       - ./postgres/start.sh:/amazef-start.sh:ro
     # TCP, not the local socket. Startup briefly opens a socket-only server

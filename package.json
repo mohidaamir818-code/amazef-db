@@ -13,6 +13,7 @@
     "create-admin": "npm --prefix web run create-admin",
     "check-admin": "npm --prefix web run check-admin",
     "reset-admin-password": "npm --prefix web run reset-admin-password",
+    "supabase:report": "node scripts/supabase-report.js",
     "test:auth": "npm --prefix web run test:auth"
   },
   "dependencies": {

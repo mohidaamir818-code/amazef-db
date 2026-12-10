@@ -157,15 +157,43 @@ if ($install.ExitCode -ne 0 -or ((Get-Text $install.Stdout).Length -eq 0 -and (G
 
 $node = (Get-Command node.exe -ErrorAction Stop).Source
 function Invoke-Migrate {
-    param([string]$Action)
-    $result = Invoke-Captured -FileName $node -Arguments "scripts/migrate.js $Action"
+    param([string]$Action, [int]$Count = 0)
+    $arguments = "scripts/migrate.js $Action"
+    if ($Count -gt 0) { $arguments += " $Count" }
+    $result = Invoke-Captured -FileName $node -Arguments $arguments
     if ($result.ExitCode -ne 0 -or ((Get-Text $result.Stdout).Length -eq 0 -and (Get-Text $result.Stderr).Length -eq 0)) {
         Write-Error "migrate:$Action failed.`n$(Format-Streams $result)"
     }
     return $result
 }
 
+function Get-MigrationStatus {
+    $result = Invoke-Captured -FileName $cmd -Arguments "/d /c npm run migrate:status"
+    if ($result.ExitCode -ne 0) {
+        Write-Error "npm run migrate:status failed.`n$(Format-Streams $result)"
+    }
+    $text = Get-Text $result.Stdout
+    if ($text -notmatch '(?s)applied\r?\n(.*?)\r?\npending\r?\n(.*)$') {
+        Write-Error "Could not parse migration names from npm run migrate:status.`n$(Format-Streams $result)"
+    }
+    $applied = @($Matches[1] -split '\r?\n' | Where-Object { $_ -and $_ -ne '(none)' })
+    $pending = @($Matches[2] -split '\r?\n' | Where-Object { $_ -and $_ -ne '(none)' })
+    return @{ Text = $text; Applied = $applied; Pending = $pending }
+}
+
 Invoke-Migrate "up" | Out-Null
+
+$migrationsDir = Join-Path $Root "migrations"
+$migrationFiles = @(Get-ChildItem -LiteralPath $migrationsDir -File -Filter "*.sql" | Sort-Object Name | ForEach-Object { $_.BaseName })
+$statusBeforeDown = Get-MigrationStatus
+Write-Output "npm run migrate:status before migrate:down:"
+Write-Output $statusBeforeDown.Text
+if ($statusBeforeDown.Pending.Count -ne 0 -or $statusBeforeDown.Applied.Count -ne $migrationFiles.Count) {
+    Write-Error "Not all current migrations are applied before rollback. Applied: $($statusBeforeDown.Applied.Count); files: $($migrationFiles.Count); pending: $($statusBeforeDown.Pending -join ', ')"
+}
+if (@(Compare-Object -ReferenceObject $migrationFiles -DifferenceObject $statusBeforeDown.Applied).Count -ne 0) {
+    Write-Error "Applied migration names do not match the current migrations folder."
+}
 
 $readScript = @'
 PGCONNECT_TIMEOUT=5 PGPASSWORD="$APP_DB_PASSWORD" exec psql -w -tA -v ON_ERROR_STOP=1 -h pgbouncer -p 6432 -U "$APP_DB_USER" -d "$POSTGRES_DB" -c "SELECT note FROM public.schema_info WHERE id = 1;"
@@ -238,7 +266,13 @@ echo OPS_REJECTED
 '@
 Assert-Output (Invoke-ContainerShell $opsScript) "OPS_REJECTED" "amazef_app read of migration history"
 
-Invoke-Migrate "down" | Out-Null
+Invoke-Migrate "down" $statusBeforeDown.Applied.Count | Out-Null
+$statusAfterDown = Get-MigrationStatus
+Write-Output "npm run migrate:status after migrate:down:"
+Write-Output $statusAfterDown.Text
+if ($statusAfterDown.Applied.Count -ne 0 -or $statusAfterDown.Pending.Count -ne $migrationFiles.Count) {
+    Write-Error "migrate:down did not revert exactly the applied migrations."
+}
 $absentScript = @'
 psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -c "SELECT (to_regclass('public.schema_info') IS NULL)::text;"
 '@
@@ -246,6 +280,10 @@ Assert-Output (Invoke-ContainerShell $absentScript) "true" "schema_info removed 
 
 Invoke-Migrate "up" | Out-Null
 Assert-Output (Invoke-ContainerShell $readScript) "amazef-db" "amazef_app read after migrate:up again"
+$statusAfterUp = Get-MigrationStatus
+if ($statusAfterUp.Pending.Count -ne 0 -or $statusAfterUp.Applied.Count -ne $migrationFiles.Count) {
+    Write-Error "migrate:up did not reapply every current migration."
+}
 
 $top = Invoke-Captured -FileName (Get-Command docker).Source -Arguments "top amazef-postgres"
 $top2 = Invoke-Captured -FileName (Get-Command docker).Source -Arguments "top amazef-pgbouncer"

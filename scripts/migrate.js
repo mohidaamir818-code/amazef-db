@@ -180,11 +180,19 @@ try {
   } else if (action === 'up') {
     await runDirection('up', Number.POSITIVE_INFINITY);
   } else if (action === 'down') {
-    await runDirection('down', 1);
+    const rawCount = process.argv[3];
+    let count = 1;
+    if (rawCount !== undefined) {
+      count = Number(rawCount);
+      if (!Number.isSafeInteger(count) || count < 1) {
+        fail('migrate:down count must be a positive integer.');
+      }
+    }
+    await runDirection('down', count);
   } else if (action === 'status') {
     await showStatus();
   } else {
-    fail('Usage: node scripts/migrate.js up|down|status|create <name>');
+    fail('Usage: node scripts/migrate.js up|down [count]|status|create <name>');
   }
 } catch (error) {
   console.error(redact(error));

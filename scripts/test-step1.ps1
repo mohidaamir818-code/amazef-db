@@ -140,7 +140,7 @@ $bouncerImage = Get-RequiredText -What "the PgBouncer image name" -Command {
     docker inspect --format "{{.Config.Image}}" amazef-pgbouncer
 }
 # Compose records the image name you asked for. A registry prefix is normal.
-if ($postgresImage -notmatch '(^|/)postgres:16\.16$') {
+if ($postgresImage -notmatch '(^|/)postgres:17\.12$') {
     Write-Error "Running Postgres image is '$postgresImage'."
 }
 if ($bouncerImage -notmatch '(^|/)edoburu/pgbouncer:v1\.26\.1-p0$') {

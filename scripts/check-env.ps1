@@ -153,8 +153,8 @@ $compose = [System.IO.File]::ReadAllText($ComposePath)
 if ($compose -match '(?im)^\s*image:\s*\S*(:latest|:16|:v1)\s*$') {
     Write-Error "docker-compose.yml has a floating image tag. Pin the patch version."
 }
-if ($compose -notmatch 'image:\s*postgres:16\.16') {
-    Write-Error "Postgres image must stay pinned at postgres:16.16."
+if ($compose -notmatch 'image:\s*postgres:17\.12') {
+    Write-Error "Postgres image must stay pinned at postgres:17.12."
 }
 if ($compose -notmatch 'image:\s*edoburu/pgbouncer:v1\.26\.1-p0') {
     Write-Error "PgBouncer image must stay pinned at edoburu/pgbouncer:v1.26.1-p0."
