@@ -15,6 +15,7 @@
     "reset-admin-password": "npm --prefix web run reset-admin-password",
     "supabase:report": "node scripts/supabase-report.js",
     "supabase:dump": "node scripts/supabase-dump.js",
+    "supabase:restore": "node scripts/supabase-restore.js",
     "test:auth": "npm --prefix web run test:auth"
   },
   "dependencies": {
